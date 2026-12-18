@@ -7,6 +7,9 @@
 #include "AsyncTCP.h"
 #endif
 #include "CRSFConnector.h"
+#if defined(PLATFORM_ESP32)
+#include <mutex>
+#endif
 #include "crsf2msp.h"
 #include "msp2crsf.h"
 
@@ -23,6 +26,9 @@ private:
     AsyncClient *TCPclient = nullptr;
     CROSSFIRE2MSP *crsf2msp = nullptr;;
     MSP2CROSSFIRE *msp2crsf = nullptr;;
+#if defined(PLATFORM_ESP32)
+    std::mutex mutex;
+#endif
 
     static void handleNewClient(void *arg, AsyncClient *client);
     static void handleDataIn(void *arg, AsyncClient *client, void *data, size_t len);

@@ -54,15 +54,20 @@ void TcpMspConnector::handleError(void *arg, AsyncClient *client, int8_t error)
 
 void TcpMspConnector::clientConnect(AsyncClient *client)
 {
-    if (crsf2msp == nullptr) {
-        crsf2msp = new CROSSFIRE2MSP();
-        msp2crsf = new MSP2CROSSFIRE();
-    }
-    if (TCPclient != nullptr)
     {
-        crsf2msp->reset();
-        TCPclient->close();
-        TCPclient = client;
+#if defined(PLATFORM_ESP32)
+        std::lock_guard<std::mutex> lock(mutex);
+#endif
+        if (crsf2msp == nullptr) {
+            crsf2msp = new CROSSFIRE2MSP();
+            msp2crsf = new MSP2CROSSFIRE();
+        }
+        if (TCPclient != nullptr)
+        {
+            crsf2msp->reset();
+            TCPclient->close();
+            TCPclient = client;
+        }
     }
 
     // register events
@@ -75,9 +80,14 @@ void TcpMspConnector::clientConnect(AsyncClient *client)
 
 void TcpMspConnector::clientDisconnect(AsyncClient *client)
 {
-    if (client == TCPclient)
     {
-        TCPclient = nullptr;
+#if defined(PLATFORM_ESP32)
+        std::lock_guard<std::mutex> lock(mutex);
+#endif
+        if (client == TCPclient)
+        {
+            TCPclient = nullptr;
+        }
     }
     client->close();
     delete client;
@@ -85,12 +95,20 @@ void TcpMspConnector::clientDisconnect(AsyncClient *client)
 
 void TcpMspConnector::processData(AsyncClient *client, void *data, const size_t len)
 {
-    TCPclient = client;
+    {
+#if defined(PLATFORM_ESP32)
+        std::lock_guard<std::mutex> lock(mutex);
+#endif
+        TCPclient = client;
+    }
     msp2crsf->parse(this, (uint8_t *)data, len, CRSF_ADDRESS_BLUETOOTH_WIFI, CRSF_ADDRESS_FLIGHT_CONTROLLER);
 }
 
 void TcpMspConnector::forwardMessage(const crsf_header_t *message)
 {
+#if defined(PLATFORM_ESP32)
+    std::lock_guard<std::mutex> lock(mutex);
+#endif
     if (TCPclient != nullptr && (message->type == CRSF_FRAMETYPE_MSP_RESP || message->type == CRSF_FRAMETYPE_MSP_REQ))
     {
         DBGLN("TCP(CRSF) msg %u", message->frame_size);
