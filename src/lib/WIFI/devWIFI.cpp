@@ -1378,6 +1378,15 @@ static int event()
   else if (wifiStarted)
   {
     wifiStarted = false;
+    #if defined(PLATFORM_ESP32)
+    if (connectionState == serialUpdate && servicesStarted)
+    {
+      MDNS.end();
+      dnsServer.stop();
+      server.end();
+      servicesStarted = false;
+    }
+    #endif
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
     #if defined(PLATFORM_ESP8266)
