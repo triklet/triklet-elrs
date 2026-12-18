@@ -1,0 +1,3 @@
+[submodule "src/triklet"]
+	path = src/triklet
+	url = https://github.com/triklet/triklet.git

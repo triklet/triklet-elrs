@@ -49,6 +49,7 @@
 #include "devThermal.h"
 #include "esp_task_wdt.h"
 #endif
+#include "devTriklet.h"
 
 //
 // Code encapsulated by the ARDUINO_CORE_INVERT_FIX #ifdef temporarily fixes EpressLRS issue #2609 which is caused
@@ -92,7 +93,13 @@ device_affinity_t ui_devices[] = {
   {&MSPVTx_device, 0}, // dependency on VTxSPI_device
   {&Thermal_device, 0},
 #endif
+#if defined(USE_TRIKLET)
+  {&Triklet_device, 1},
+#endif
 };
+#if defined(USE_TRIKLET)
+static_assert(ARRAY_SIZE(ui_devices) <= 16, "ui_devices has more rows than device.cpp's deviceTimeout[]");
+#endif
 
 uint8_t antenna = 0;    // which antenna is currently in use
 uint8_t geminiMode = 0;
@@ -1929,11 +1936,15 @@ static void updateSwitchMode()
 
 static void CheckConfigChangePending()
 {
-    if (config.IsModified() && !InBindingMode && connectionState < NO_CONFIG_SAVE_STATES)
+    if ((config.IsModified() || trikletSavePending()) && !InBindingMode && connectionState < NO_CONFIG_SAVE_STATES)
     {
         LostConnection(false);
-        uint32_t changes = config.Commit();
-        devicesTriggerEvent(changes);
+        if (config.IsModified())
+        {
+            uint32_t changes = config.Commit();
+            devicesTriggerEvent(changes);
+        }
+        trikletSaveInWindow();
         LbtEnableIfRequired();
         Radio.RXnb();
     }
