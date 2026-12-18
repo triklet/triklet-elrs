@@ -29,6 +29,9 @@ enum deviceEvent_t {
     EVENT_CONFIG_PWM_CHANGE = 1 << 16,
     EVENT_CONFIG_SERIAL_CHANGE = 1 << 17,
     EVENT_CONFIG_VERSION_CHANGED = 1 << 18,
+#if defined(USE_TRIKLET)
+    EVENT_TRIKLET_WINDOW_CLOSED = 1 << 19,
+#endif
 
     EVENT_ALL = 0xFFFFFFFF
 };

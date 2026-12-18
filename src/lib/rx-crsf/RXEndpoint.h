@@ -14,6 +14,7 @@ public:
 private:
     void luaparamMappingChannelOut(propertiesCommon *item, uint8_t arg);
     void luaparamSetFailsafe(propertiesCommon *item, uint8_t arg);
+    void registerTrikletParameters();
 };
 
 #endif //RX_ENDPOINT_H

@@ -4,6 +4,9 @@
 
 #include "CRSFRouter.h"
 #include "crsf_protocol.h" // For CRSF types and constants
+#include "options.h"
+
+CRSFRouter crsfRouter;
 
 // --- Mock CRSFConnector ---
 class MockConnector final : public CRSFConnector
@@ -39,6 +42,17 @@ public:
     }
 };
 
+class FrameConnector final : public CRSFConnector
+{
+public:
+    uint8_t frame[CRSF_MAX_PACKET_LEN] = {};
+
+    void forwardMessage(const crsf_header_t *message) override
+    {
+        memcpy(frame, message, message->frame_size + CRSF_FRAME_NOT_COUNTED_BYTES);
+    }
+};
+
 // --- Mock CRSFEndpoint Derived Class ---
 class MockEndpoint final : public CRSFEndpoint
 {
@@ -65,6 +79,7 @@ public:
     }
 
     bool add(void *definition) { return registerParameter(definition); }
+    void sendDeviceInfo() { sendDeviceInformationPacket(); }
 
     void reset()
     {
@@ -134,6 +149,19 @@ void tearDown()
 }
 
 // --- Test Cases for CRSFEndpoint ---
+
+void test_DeviceInfo_HardwareVerIsZeroWithoutTriklet()
+{
+    FrameConnector wire;
+    crsfRouter.addConnector(&wire);
+    testEndpoint->sendDeviceInfo();
+    crsfRouter.removeConnector(&wire);
+
+    TEST_ASSERT_EQUAL_HEX8(CRSF_FRAMETYPE_DEVICE_INFO, wire.frame[2]);
+    const auto *info = (const deviceInformationPacket_t *)(wire.frame + sizeof(crsf_ext_header_t) + strlen(device_name) + 1);
+    TEST_ASSERT_EQUAL_HEX32(htobe32(0x454C5253), info->serialNo);
+    TEST_ASSERT_EQUAL_HEX32(0, info->hardwareVer);
+}
 
 void test_ProcessMessage_AddressedToEndpoint_Handled()
 {
@@ -300,5 +328,6 @@ int main()
     RUN_TEST(test_ProcessMessage_ExtendedFrameFromConnector_CallsAddDevice);
     RUN_TEST(test_ProcessMessage_SimpleFrame_AddressedToOther_KnownConnector);
     RUN_TEST(test_RegisterParameter_RefusesPastTheTable);
+    RUN_TEST(test_DeviceInfo_HardwareVerIsZeroWithoutTriklet);
     return UNITY_END();
 }

@@ -183,6 +183,9 @@ typedef enum : uint8_t {
     ACTION_BIND,
     ACTION_BLE_JOYSTICK,
     ACTION_RESET_REBOOT,
+#if defined(USE_TRIKLET)
+    ACTION_TRIKLET_SETUP,
+#endif
 
     ACTION_LAST
 } action_e;

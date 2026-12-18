@@ -258,6 +258,11 @@ constexpr uint8_t LEDSEQ_NO_CROSSFIRE[] = {  10, 100 }; // 1 blink, 1s pause (on
 constexpr uint8_t LEDSEQ_BINDING[] = { 10, 10, 10, 100 };   // 2x 100ms blink, 1s pause
 constexpr uint8_t LEDSEQ_MODEL_MISMATCH[] = { 10, 10, 10, 10, 10, 100 };   // 3x 100ms blink, 1s pause
 constexpr uint8_t LEDSEQ_UPDATE[] = { 20, 5, 5, 5, 5, 40 };   // 200ms on, 2x 50ms off/on, 400ms off
+#if defined(TARGET_RX) && defined(USE_TRIKLET)
+constexpr uint8_t LEDSEQ_TRIKLET_WINDOW[] = { 60, 60 };
+
+bool trikletSetupWindowOpen();
+#endif
 
 #define NORMAL_UPDATE_INTERVAL 50
 
@@ -425,6 +430,12 @@ static int timeout()
         // Set the color and we're done!
         blinkyColor.h = ExpressLRS_currAirRate_Modparams->index * 256 / RATE_MAX;
         blinkyColor.v = fmap(POWERMGNT::currPower(), 0, PWR_COUNT-1, 10, 128);
+#if defined(TARGET_RX) && defined(USE_TRIKLET)
+        if (trikletSetupWindowOpen())
+        {
+            return flashLED(blinkyColor, blinkyColor.v, 0, LEDSEQ_TRIKLET_WINDOW, sizeof(LEDSEQ_TRIKLET_WINDOW));
+        }
+#endif
         WS281BsetLED(HsvToRgb(blinkyColor));
         return DURATION_NEVER;
     case tentative:

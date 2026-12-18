@@ -604,6 +604,9 @@ void RXEndpoint::registerParameters()
     sendCommandResponse(&luaBindMode, arg < 5 ? lcsExecuting : lcsIdle, arg < 5 ? "Entering..." : "");
   });
 
+#if defined(USE_TRIKLET)
+  registerTrikletParameters();
+#endif
   registerParameter(&luaModelNumber);
   registerParameter(&luaELRSversion);
 }

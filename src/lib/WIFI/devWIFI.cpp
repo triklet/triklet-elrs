@@ -47,6 +47,13 @@
 
 #include "config.h"
 
+#if defined(USE_TRIKLET)
+bool trikletStopForUpload();
+void trikletRegisterRoutes(AsyncWebServer &server);
+const char *trikletWebRoot();
+bool trikletSendContent(AsyncWebServerRequest *request, const char *type, const uint8_t *data, size_t len);
+#endif
+
 #if defined(RADIO_LR1121)
 #include "lr1121.h"
 #endif
@@ -92,6 +99,9 @@ static uint8_t target_pos = 0;
 static String target_found;
 static bool target_complete = false;
 static bool force_update = false;
+#if defined(USE_TRIKLET)
+static bool upload_refused = false;
+#endif
 static uint32_t totalSize;
 
 static const char VERSION[] = {LATEST_VERSION, 0};
@@ -145,6 +155,11 @@ static void WebUpdateSendContent(AsyncWebServerRequest *request)
 {
   for (size_t i=0 ; i<WEB_ASSETS_COUNT ; i++) {
     if (request->url().equals(WEB_ASSETS[i].path)) {
+#if defined(USE_TRIKLET)
+      if (trikletSendContent(request, WEB_ASSETS[i].content_type, WEB_ASSETS[i].data, WEB_ASSETS[i].size)) {
+        return;
+      }
+#endif
       AsyncWebServerResponse *response = request->beginResponse(200, WEB_ASSETS[i].content_type, WEB_ASSETS[i].data, WEB_ASSETS[i].size);
       response->addHeader("Content-Encoding", "gzip");
       request->send(response);
@@ -165,6 +180,12 @@ static void WebUpdateHandleRoot(AsyncWebServerRequest *request)
   {
     request->redirect("/index.html#hardware");
   }
+  #if defined(USE_TRIKLET)
+  else if (const char *root = trikletWebRoot())
+  {
+    request->redirect(root);
+  }
+  #endif
   else
   {
     request->redirect("/index.html");
@@ -809,6 +830,15 @@ static void corsPreflightResponse(AsyncWebServerRequest *request) {
 }
 
 static void WebUploadResponseHandler(AsyncWebServerRequest *request) {
+  #if defined(USE_TRIKLET)
+  if (upload_refused) {
+    AsyncWebServerResponse *response = request->beginResponse(200, "application/json",
+      "{\"status\": \"error\", \"msg\": \"The camera link did not stop. Restart the receiver and upload again.\"}");
+    response->addHeader("Connection", "close");
+    request->send(response);
+    return;
+  }
+  #endif
   if (target_seen || Update.hasError()) {
     String msg;
     if (!Update.hasError() && Update.end()) {
@@ -847,6 +877,14 @@ static void WebUploadResponseHandler(AsyncWebServerRequest *request) {
 
 static void WebUploadDataHandler(AsyncWebServerRequest *request, const String& filename, size_t index, uint8_t *data, size_t len, bool final) {
   force_update = force_update || request->hasArg("force");
+  #if defined(USE_TRIKLET)
+  if (index == 0) {
+    upload_refused = !trikletStopForUpload();
+  }
+  if (upload_refused) {
+    return;
+  }
+  #endif
   if (index == 0) {
     #if defined(TARGET_TX) && defined(PLATFORM_ESP32)
       WifiJoystick::StopJoystickService();
@@ -1236,6 +1274,10 @@ static void startServices()
     addLR1121Handlers(server);
   #endif
 
+  #if defined(USE_TRIKLET)
+    trikletRegisterRoutes(server);
+  #endif
+
   addCaptivePortalHandlers();
 
   server.onNotFound(WebUpdateHandleNotFound);
@@ -1306,7 +1348,11 @@ static void HandleWebUpdate()
         WiFi.setTxPower(WIFI_POWER_19_5dBm);
         #endif
         WiFi.softAPConfig(ipAddress, ipAddress, netMsk);
+        #if defined(USE_TRIKLET)
+        WiFi.softAP(wifi_ap_ssid, wifi_ap_password, 1, 0, 1);
+        #else
         WiFi.softAP(wifi_ap_ssid, wifi_ap_password);
+        #endif
         startServices();
         break;
       case WIFI_STA:

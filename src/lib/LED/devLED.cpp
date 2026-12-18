@@ -12,6 +12,11 @@ constexpr uint8_t LEDSEQ_WIFI_UPDATE[] = { 2, 3 };     // 20ms on, 30ms off
 constexpr uint8_t LEDSEQ_BINDING[] = { 10, 10, 10, 100 };   // 2x 100ms blink, 1s pause
 constexpr uint8_t LEDSEQ_MODEL_MISMATCH[] = { 10, 10, 10, 10, 10, 100 };   // 3x 100ms blink, 1s pause
 constexpr uint8_t LEDSEQ_UPDATE[] = { 20, 5, 5, 5, 5, 40 };   // 200ms on, 2x 50ms off/on, 400ms off
+#if defined(TARGET_RX) && defined(USE_TRIKLET)
+constexpr uint8_t LEDSEQ_TRIKLET_WINDOW[] = { 60, 60 };
+
+bool trikletSetupWindowOpen();
+#endif
 
 static int8_t _pin = -1;
 static uint8_t _pin_inverted;
@@ -147,6 +152,12 @@ static int event()
             }
             else if (!hasRGBLeds)
             {
+#if defined(TARGET_RX) && defined(USE_TRIKLET)
+                if (trikletSetupWindowOpen())
+                {
+                    return flashLED(GPIO_PIN_LED_RED, GPIO_LED_RED_INVERTED, LEDSEQ_TRIKLET_WINDOW, sizeof(LEDSEQ_TRIKLET_WINDOW));
+                }
+#endif
                 digitalWrite(GPIO_PIN_LED_RED, HIGH ^ GPIO_LED_RED_INVERTED); // turn on led
             }
         }
@@ -227,4 +238,7 @@ device_t LED_device = {
     .event = event,
     .timeout = timeout,
     .subscribe = EVENT_CONNECTION_CHANGED | EVENT_ENTER_BIND_MODE | EVENT_EXIT_BIND_MODE
+#if defined(TARGET_RX) && defined(USE_TRIKLET)
+        | EVENT_TRIKLET_WINDOW_CLOSED
+#endif
 };

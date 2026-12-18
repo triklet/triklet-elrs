@@ -21,8 +21,15 @@ static constexpr struct {
     // half second durations + 1 (i.e. 2=1.5s)
     {true, 2, ACTION_BIND},             // 1.5s
     {true, 9, ACTION_START_WIFI},       // 5.0s
-    {true, 23, ACTION_RESET_REBOOT}     // 12.0s
+    {true, 23, ACTION_RESET_REBOOT},    // 12.0s
+#if defined(USE_TRIKLET)
+    {false, 0, ACTION_TRIKLET_SETUP},
+#endif
 };
+#endif
+
+#if defined(TARGET_RX) && defined(USE_TRIKLET)
+bool trikletSetupWindowOpen();
 #endif
 
 static ButtonAction_fn actions[ACTION_LAST] = { nullptr };
@@ -44,6 +51,12 @@ size_t button_GetActionCnt()
 static void handlePress(uint8_t button, bool longPress, uint8_t count)
 {
     DBGLN("handlePress(%u, %u, %u)", button, (uint8_t)longPress, count);
+#if defined(TARGET_RX) && defined(USE_TRIKLET)
+    if (longPress && connectionState == connected)
+    {
+        return;
+    }
+#endif
 #if defined(TARGET_TX)
     const button_action_t *button_actions = config.GetButtonActions(button)->val.actions;
 #endif
@@ -92,6 +105,12 @@ static int event()
 #else
     if (connectionState == connected)
     {
+#if defined(USE_TRIKLET)
+        if (trikletSetupWindowOpen())
+        {
+            return DURATION_IMMEDIATELY;
+        }
+#endif
         return DURATION_NEVER;
     }
 #endif
@@ -118,4 +137,7 @@ device_t Button_device = {
     .event = event,
     .timeout = timeout,
     .subscribe = EVENT_ARM_FLAG_CHANGED | EVENT_CONNECTION_CHANGED
+#if defined(TARGET_RX) && defined(USE_TRIKLET)
+        | EVENT_TRIKLET_WINDOW_CLOSED
+#endif
 };
