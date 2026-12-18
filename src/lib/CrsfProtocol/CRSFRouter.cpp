@@ -3,9 +3,101 @@
 #include "OTA.h"
 #include "msptypes.h"
 
+#include <string.h>
+#if defined(PLATFORM_ESP32)
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#endif
+
+#if defined(PLATFORM_ESP32)
+static constexpr uint16_t kEntryMax = 2 + sizeof(void *) + CRSF_MAX_PACKET_LEN;
+
+void CRSFRouter::bindToCurrentTask()
+{
+    task = xTaskGetCurrentTaskHandle();
+}
+
+bool CRSFRouter::queue(const Queued op, const void *arg, const uint8_t destination, const crsf_header_t *message) const
+{
+    if (task == nullptr || task == xTaskGetCurrentTaskHandle())
+    {
+        return false;
+    }
+    const uint16_t frameLen = message ? message->frame_size + CRSF_FRAME_NOT_COUNTED_BYTES : 0;
+    if (frameLen > CRSF_MAX_PACKET_LEN)
+    {
+        ERRLN("CRSF router frame too long, dropped");
+        return true;
+    }
+    const uint16_t entryLen = 2 + sizeof(arg) + frameLen;
+    uint8_t entry[kEntryMax];
+    entry[0] = (uint8_t)op;
+    entry[1] = destination;
+    memcpy(entry + 2, &arg, sizeof(arg));
+    if (message)
+    {
+        memcpy(entry + 2 + sizeof(arg), message, frameLen);
+    }
+
+    queued.lock();
+    const bool fits = queued.available(entryLen + 2);
+    if (fits)
+    {
+        queued.pushSize(entryLen);
+        queued.pushBytes(entry, entryLen);
+    }
+    queued.unlock();
+    if (!fits)
+    {
+        ERRLN("CRSF router queue full, frame dropped");
+    }
+    return true;
+}
+
+void CRSFRouter::handleQueued()
+{
+    uint8_t entry[kEntryMax];
+    while (queued.size() > 0)
+    {
+        queued.lock();
+        const uint16_t entryLen = queued.popSize();
+        queued.popBytes(entry, entryLen);
+        queued.unlock();
+
+        void *arg;
+        memcpy(&arg, entry + 2, sizeof(arg));
+        const auto message = (const crsf_header_t *)(entry + 2 + sizeof(arg));
+        switch ((Queued)entry[0])
+        {
+        case Queued::Process:
+            processMessage((CRSFConnector *)arg, message);
+            break;
+        case Queued::DeliverTo:
+            deliverMessageTo((crsf_addr_e)entry[1], message);
+            break;
+        case Queued::AddConnector:
+            addConnector((CRSFConnector *)arg);
+            break;
+        }
+    }
+}
+#else
+void CRSFRouter::bindToCurrentTask() {}
+
+bool CRSFRouter::queue(Queued, const void *, uint8_t, const crsf_header_t *) const
+{
+    return false;
+}
+
+void CRSFRouter::handleQueued() {}
+#endif
+
 void CRSFRouter::addConnector(CRSFConnector *connector)
 {
-    connectors.insert(connector);
+    if (!queue(Queued::AddConnector, connector, 0, nullptr))
+    {
+        connectors.insert(connector);
+    }
 }
 
 void CRSFRouter::removeConnector(CRSFConnector *connector)
@@ -20,6 +112,11 @@ void CRSFRouter::addEndpoint(CRSFEndpoint *endpoint)
 
 void CRSFRouter::processMessage(CRSFConnector *connector, const crsf_header_t *message) const
 {
+    if (queue(Queued::Process, connector, 0, message))
+    {
+        return;
+    }
+
     if (message->type == CRSF_FRAMETYPE_HEARTBEAT)
     {
         if (connector)
@@ -88,6 +185,11 @@ void CRSFRouter::deliverMessage(const CRSFConnector *connector, const crsf_heade
 
 void CRSFRouter::deliverMessageTo(const crsf_addr_e destination, const crsf_header_t *message) const
 {
+    if (queue(Queued::DeliverTo, nullptr, destination, message))
+    {
+        return;
+    }
+
     for (const auto other : connectors)
     {
         if (destination == CRSF_ADDRESS_BROADCAST || other->forwardsTo(destination))

@@ -1973,6 +1973,8 @@ void resetConfigAndReboot()
 
 void setup()
 {
+    crsfRouter.bindToCurrentTask();
+
     if (!options_init())
     {
         // In the failure case we set the logging to the null logger so nothing crashes
@@ -2075,6 +2077,8 @@ void loop()
     }
 
     devicesUpdate(now);
+
+    crsfRouter.handleQueued();
 
     // read and process any data from serial ports, send any queued non-RC data
     handleSerialIO();

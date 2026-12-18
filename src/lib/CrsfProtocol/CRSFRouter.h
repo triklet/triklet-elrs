@@ -5,6 +5,7 @@
 #include "CRSFEndpoint.h"
 #include "crc.h"
 #include "msp.h"
+#include "FIFO.h"
 
 #include <vector>
 
@@ -38,6 +39,10 @@ public:
      * @param endpoint Pointer to the CRSFEndpoint that will be added to the endpoint's managed endpoints.
      */
     void addEndpoint(CRSFEndpoint *endpoint);
+
+    void bindToCurrentTask();
+
+    void handleQueued();
 
     /**
      * Processes a CRSF message received by a connector and determines the appropriate actions.
@@ -140,8 +145,16 @@ public:
     GENERIC_CRC8 crsf_crc = GENERIC_CRC8(CRSF_CRC_POLY);
 
 private:
+    enum class Queued : uint8_t { Process, DeliverTo, AddConnector };
+
+    bool queue(Queued op, const void *arg, uint8_t destination, const crsf_header_t *message) const;
+
     std::set<CRSFConnector *> connectors;
     std::set<CRSFEndpoint *> endpoints;
+#if defined(PLATFORM_ESP32)
+    void *task = nullptr;
+    mutable FIFO<2048> queued;
+#endif
 };
 
 // The global instance of the endpoint
