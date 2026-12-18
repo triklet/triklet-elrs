@@ -23,11 +23,12 @@ constexpr auto SAMPLE_RATE = 375000U;
 constexpr auto MCLK = 48000000;
 #endif
 
-constexpr auto DMA_BUF_LEN = 1024;
 constexpr auto DMA_BUF_COUNT = 2;
 constexpr auto I2S_BITS_PER_RGB_BIT = I2S_BITS_PER_SAMPLE_16BIT;
+constexpr auto BYTES_PER_FRAME = 2 * (I2S_BITS_PER_RGB_BIT / 8);
 constexpr auto BYTES_PER_LED = 24 * (I2S_BITS_PER_RGB_BIT / 8);
-constexpr auto MAX_LEDS = (DMA_BUF_LEN * DMA_BUF_COUNT - 4) / BYTES_PER_LED;
+constexpr auto DMA_BUF_LEN_MIN = 256;
+constexpr auto MAX_LEDS = 42;
 
 ESP32LedDriver::ESP32LedDriver(const int count, const int pin) : num_leds(count), gpio_pin(pin)
 {
@@ -44,7 +45,7 @@ ESP32LedDriver::~ESP32LedDriver()
 
 void ESP32LedDriver::Begin() const
 {
-    constexpr i2s_config_t i2s_config = {
+    const i2s_config_t i2s_config = {
         .mode = static_cast<i2s_mode_t>(I2S_MODE_MASTER | I2S_MODE_TX),
         .sample_rate = SAMPLE_RATE,
         .bits_per_sample = I2S_BITS_PER_RGB_BIT,
@@ -52,7 +53,7 @@ void ESP32LedDriver::Begin() const
         .communication_format = I2S_COMM_FORMAT_STAND_I2S,
         .intr_alloc_flags = 0,
         .dma_buf_count = DMA_BUF_COUNT,
-        .dma_buf_len = DMA_BUF_LEN,
+        .dma_buf_len = std::max(num_leds * BYTES_PER_LED / BYTES_PER_FRAME, DMA_BUF_LEN_MIN),
         .use_apll = true,
         .tx_desc_auto_clear = true,
         .fixed_mclk = MCLK,
