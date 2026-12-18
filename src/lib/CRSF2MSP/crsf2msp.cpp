@@ -20,9 +20,14 @@ void CROSSFIRE2MSP::parse(const uint8_t *data, const std::function<void(uint8_t 
     const bool seqError = SeqNumberNext != seqNumber;
     seqNumberPrev = seqNumber;
 
-    if ((!newFrame && seqError) || error)
+    if (!newFrame && (seqError || error))
     {
         reset();
+        return;
+    }
+
+    if (!newFrame && MSPvers == MSP_FRAME_UNKNOWN)
+    {
         return;
     }
 
@@ -30,12 +35,26 @@ void CROSSFIRE2MSP::parse(const uint8_t *data, const std::function<void(uint8_t 
     {
         idx = 3; // skip the header start wiring at offset 3.
         MSPvers = getVersion(data);
+        if (MSPvers == MSP_FRAME_UNKNOWN)
+        {
+            reset();
+            return;
+        }
         src = data[CRSF_MSP_SRC_OFFSET];
         dest = data[CRSF_MSP_DEST_OFFSET];
         outBuffer[0] = '$';
         outBuffer[1] = (MSPvers == MSP_FRAME_V1 || MSPvers == MSP_FRAME_V1_JUMBO) ? 'M' : 'X';
         outBuffer[2] = getHeaderDir(data);
+        if (error && outBuffer[2] == '>')
+        {
+            outBuffer[2] = '!';
+        }
         pktLen = getFrameLen(data, MSPvers);
+        if (pktLen > sizeof(outBuffer) - 4)
+        {
+            reset();
+            return;
+        }
     }
 
     // process the chunk of MSP frame
@@ -44,6 +63,11 @@ void CROSSFIRE2MSP::parse(const uint8_t *data, const std::function<void(uint8_t 
     // the solution is to use the minimum of the two lengths
     const uint32_t frameLen = pktLen - (idx - 3);
     const uint32_t minLen = frameLen < CRSFpayloadLen ? frameLen : CRSFpayloadLen;
+    if (idx >= sizeof(outBuffer) || minLen > sizeof(outBuffer) - idx - 1)
+    {
+        reset();
+        return;
+    }
     memcpy(&outBuffer[idx], &data[CRSF_MSP_FRAME_OFFSET], minLen); // chunk of MSP data
     idx += minLen;
 
@@ -52,6 +76,7 @@ void CROSSFIRE2MSP::parse(const uint8_t *data, const std::function<void(uint8_t 
         // we need to append the MSP checksum
         outBuffer[idx] = getChecksum(outBuffer + 3, pktLen, MSPvers); // +3 because the header isn't in checksum
         frameComplete = true;
+        MSPvers = MSP_FRAME_UNKNOWN;
         processMSP(outBuffer, idx + 1);
     }
 }

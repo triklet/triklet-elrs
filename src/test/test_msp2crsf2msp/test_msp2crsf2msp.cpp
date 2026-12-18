@@ -13,6 +13,7 @@ MSP2CROSSFIRE msp2crsf;
 CROSSFIRE2MSP crsf2msp;
 
 CRSFRouter crsfRouter;
+static uint32_t framesDelivered;
 class MockConnector : public CRSFConnector
 {
 public:
@@ -24,7 +25,7 @@ public:
 
     void forwardMessage(const crsf_header_t *message) override
     {
-        crsf2msp.parse((uint8_t *)message, [](const uint8_t *, const uint32_t){});
+        crsf2msp.parse((uint8_t *)message, [](const uint8_t *, const uint32_t) { framesDelivered++; });
     }
 } crsfConnector;
 
@@ -135,6 +136,77 @@ void MSPV2_SERIAL_SETTINGS_TEST()
     // cout << endl;
 }
 
+const uint8_t CRSF_MSP_V2_OVERSIZED[] = {0xc8, 0x0a, 0x7a, 0xc8, 0xea, 0x50, 0x00, 0x64, 0x00, 0x58, 0x02};
+const uint8_t CRSF_MSP_JUMBO_OVERSIZED[] = {0xc8, 0x0a, 0x7a, 0xc8, 0xea, 0x30, 0xff, 0x74, 0x58, 0x02, 0x00};
+const uint8_t CRSF_MSP_CONTINUATION[] = {0xc8, 0x3e, 0x7a, 0xc8, 0xea, 0x41,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+
+static bool overflowFrameEmitted;
+static void overflowRejectTest(const uint8_t *newFrameChunk)
+{
+    overflowFrameEmitted = false;
+    const auto onFrame = [](uint8_t *, uint32_t) { overflowFrameEmitted = true; };
+
+    crsf2msp.parse(newFrameChunk, onFrame);
+    TEST_ASSERT_FALSE(overflowFrameEmitted);
+
+    crsf2msp.parse(CRSF_MSP_CONTINUATION, onFrame);
+    crsf2msp.parse(CRSF_MSP_CONTINUATION, onFrame);
+    TEST_ASSERT_FALSE(overflowFrameEmitted);
+    TEST_ASSERT_EQUAL_UINT32(1, crsf2msp.getFrameLen());
+
+    runTest(MSP_IDENT, sizeof(MSP_IDENT));
+}
+
+void MSPV2_OVERSIZED_REJECT_TEST()
+{
+    overflowRejectTest(CRSF_MSP_V2_OVERSIZED);
+}
+
+void MSPV1_JUMBO_OVERSIZED_REJECT_TEST()
+{
+    overflowRejectTest(CRSF_MSP_JUMBO_OVERSIZED);
+}
+
+void CRSF_MSP_ERROR_REPLY_TEST()
+{
+    const uint8_t crsfErr[] = {0xC8, 7, 0x7B, 0x12, 0xC8, 0xB0, 0x00, 0x58, 0x00};
+    const uint8_t expect[] = {'$', 'M', '!', 0x00, 0x58, 0x58};
+    bool delivered = false;
+    crsf2msp.parse(crsfErr, [&delivered](const uint8_t *, const uint32_t) { delivered = true; });
+    TEST_ASSERT_TRUE(delivered);
+    TEST_ASSERT_EQUAL_UINT32(sizeof(expect), crsf2msp.getFrameLen());
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(expect, crsf2msp.getFrame(), sizeof(expect));
+}
+
+void MSPV1_FULL_LAST_CHUNK_DELIVERED_ONCE_TEST()
+{
+    uint8_t frame[3 + 2 + 55 + 1] = {'$', 'M', '>', 55, 0x42};
+    uint8_t checksum = 55 ^ 0x42;
+    for (uint8_t i = 0; i < 55; i++)
+    {
+        frame[5 + i] = i;
+        checksum ^= i;
+    }
+    frame[sizeof(frame) - 1] = checksum;
+
+    framesDelivered = 0;
+    msp2crsf.parse(nullptr, frame, sizeof(frame));
+    TEST_ASSERT_EQUAL_UINT32(1, framesDelivered);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(frame, crsf2msp.getFrame(), sizeof(frame));
+}
+
+void CRSF_MSP_UNKNOWN_VERSION_IGNORED_TEST()
+{
+    const uint8_t crsfUnknown[] = {0xC8, 7, 0x7B, 0x12, 0xC8, 0x10, 0x00, 0x58, 0x00};
+    bool delivered = false;
+    crsf2msp.parse(crsfUnknown, [&delivered](const uint8_t *, const uint32_t) { delivered = true; });
+    TEST_ASSERT_FALSE(delivered);
+
+    runTest(MSP_IDENT, sizeof(MSP_IDENT));
+}
+
 // Unity setup/teardown
 void setUp()
 {
@@ -155,6 +227,11 @@ int main(int argc, char **argv)
     RUN_TEST(MSPV1_JUMBO_289_TEST);
     RUN_TEST(MSP_BOARD_INFO_81_TEST);
     RUN_TEST(MSPV2_SERIAL_SETTINGS_TEST);
+    RUN_TEST(MSPV2_OVERSIZED_REJECT_TEST);
+    RUN_TEST(MSPV1_JUMBO_OVERSIZED_REJECT_TEST);
+    RUN_TEST(CRSF_MSP_ERROR_REPLY_TEST);
+    RUN_TEST(MSPV1_FULL_LAST_CHUNK_DELIVERED_ONCE_TEST);
+    RUN_TEST(CRSF_MSP_UNKNOWN_VERSION_IGNORED_TEST);
 
     UNITY_END();
 
