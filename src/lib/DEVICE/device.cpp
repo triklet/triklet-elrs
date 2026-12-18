@@ -22,6 +22,10 @@
 #define MULTICORE (SOC_CPU_CORES_NUM > 1)
 #endif
 
+#ifndef DEVICE_TASK_STACK
+#define DEVICE_TASK_STACK 32768
+#endif
+
 ///////////////////////////////////////
 
 static device_affinity_t *uiDevices;
@@ -65,7 +69,7 @@ void devicesRegister(device_affinity_t *devices, uint8_t count)
         semCore0Begin = xSemaphoreCreateBinary();
         semCore0Complete = xSemaphoreCreateBinary();
         disableCore0WDT();
-        xTaskCreatePinnedToCore(deviceTask, "deviceTask", 32768, NULL, 0, &xDeviceTask, 0);
+        xTaskCreatePinnedToCore(deviceTask, "deviceTask", DEVICE_TASK_STACK, NULL, 0, &xDeviceTask, 0);
     #endif
 }
 
