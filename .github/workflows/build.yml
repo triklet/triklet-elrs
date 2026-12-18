@@ -51,6 +51,8 @@ jobs:
 
     - name: Checkout
       uses: actions/checkout@v6
+      with:
+        submodules: true
 
     - name: Set up Python
       uses: actions/setup-python@v6
@@ -82,10 +84,36 @@ jobs:
         platformio pkg update
         PLATFORMIO_BUILD_FLAGS="-DRegulatory_Domain_ISM_2400" pio test -e native
 
+  triklet-boundaries:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v6
+      with:
+        submodules: true
+
+    - name: Set up Python
+      uses: actions/setup-python@v6
+      with:
+        python-version: '3.13'
+
+    - name: Check triklet's module boundaries
+      run: python src/triklet/scripts/check_boundaries.py
+
+    - name: Check triklet's invariants in the receiver
+      run: python src/lib/TRIKLET/checks/check_invariants.py
+
+    - name: Test triklet's release check
+      run: python -m unittest discover -s src/lib/TRIKLET/scripts -p "test_*.py"
+
+    - name: Check triklet's generated web page
+      run: python src/lib/TRIKLET/scripts/gen_web.py --check
+
   targets:
     needs:
       - build-and-validate-artifacts
       - test
+      - triklet-boundaries
     runs-on: ubuntu-latest
     outputs:
       targets: ${{ steps.set-targets.outputs.targets }}
@@ -109,6 +137,8 @@ jobs:
 
     - name: Checkout
       uses: actions/checkout@v6
+      with:
+        submodules: true
 
     - name: Set up Python
       uses: actions/setup-python@v6
