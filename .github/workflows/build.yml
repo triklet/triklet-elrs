@@ -260,9 +260,3 @@ jobs:
           cd src/python
           pip install shiv==1.0.6
           shiv -c flash -o ../../dist/firmware/flasher.pyz pyserial .
-
-      - name: Update firmware artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: firmware
-          path: dist/**/*
