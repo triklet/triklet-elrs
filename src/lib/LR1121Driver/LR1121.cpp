@@ -63,6 +63,10 @@ LR1121Driver::LR1121Driver(): SX12xxDriverCommon()
 
 void LR1121Driver::End()
 {
+    if (SPIEx.bus() == nullptr)
+    {
+        return;
+    }
     SetMode(LR1121_MODE_SLEEP, SX12XX_Radio_All);
     hal.end();
     RemoveCallbacks();
