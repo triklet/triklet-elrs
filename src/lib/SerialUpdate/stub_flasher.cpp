@@ -247,20 +247,22 @@ static void execute_command()
     SLIP_send_frame_delimiter();
     Serial.flush(true);
 
-    if (status == ESP_UPDATE_OK && (command->op == ESP_FLASH_DEFLATED_END || command->op == ESP_FLASH_END))
+    /* passing 0 as parameter for ESP_FLASH_END means reboot now, or the begin was passed 0 size so use that as a reboot too */
+    const bool ended = status == ESP_UPDATE_OK && (command->op == ESP_FLASH_DEFLATED_END || command->op == ESP_FLASH_END) &&
+                       (data_words[0] == 0 || need_reboot);
+    if (ended || status == ESP_NO_MEMORY)
     {
-        /* passing 0 as parameter for ESP_FLASH_END means reboot now, or the begin was passed 0 size so use that as a reboot too */
-        if (data_words[0] == 0 || need_reboot)
-        {
-            delayMicroseconds(10000);
-            ESP.restart();
-        }
+        delayMicroseconds(10000);
+        ESP.restart();
     }
 }
 
-void start_esp_upload()
+#define MAX_FRAME (MAX_WRITE_BLOCK + 64)
+
+bool start_esp_upload()
 {
-    ub.reading_buf = static_cast<uint8_t *>(malloc(32768 + 64));
+    ub.reading_buf = static_cast<uint8_t *>(malloc(MAX_FRAME));
+    return ub.reading_buf != nullptr;
 }
 
 void stub_handle_rx_byte(char byte)
@@ -269,7 +271,7 @@ void stub_handle_rx_byte(char byte)
     if (r >= 0)
     {
         ub.reading_buf[ub.read++] = (uint8_t)r;
-        if (ub.read == MAX_WRITE_BLOCK + 64)
+        if (ub.read == MAX_FRAME)
         {
             r = SLIP_FINISHED_FRAME;
         }

@@ -8,7 +8,7 @@
 #include "devVTXSPI.h"
 #include "devMSPVTX.h"
 
-extern void start_esp_upload();
+extern bool start_esp_upload();
 extern void stub_handle_rx_byte(char byte);
 
 static bool running = false;
@@ -36,7 +36,11 @@ static int event()
 
 static int timeout()
 {
-    start_esp_upload();
+    vTaskDelay(pdMS_TO_TICKS(100));
+    if (!start_esp_upload())
+    {
+        ESP.restart();
+    }
     while (true)
     {
         uint8_t buf[64];

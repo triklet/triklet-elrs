@@ -107,6 +107,7 @@ typedef enum {
   ESP_INFLATE_ERROR = 0xC7,
   ESP_NOT_ENOUGH_DATA = 0xC8,
   ESP_TOO_MUCH_DATA = 0xC9,
+  ESP_NO_MEMORY = 0xCA,
 
   ESP_CMD_NOT_IMPLEMENTED = 0xFF,
 } esp_command_error;
