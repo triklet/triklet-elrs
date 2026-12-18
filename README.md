@@ -1,3 +1,23 @@
+# ExpressLRS with triklet
+
+This is [ExpressLRS](https://github.com/ExpressLRS/ExpressLRS) 4.1.0 with
+[triklet](https://github.com/triklet/triklet) built into the receiver: the receiver keeps its radio link and
+also holds a Bluetooth link to an action camera, so the pilot drives the camera from the RC channels with the
+camera's own confirmed state on the OSD. It is not an ExpressLRS release and ExpressLRS does not support it.
+
+- **Install** from the web flasher on [triklet.org](https://triklet.org/install/). It builds the image for your
+  receiver and flashes it through the flight controller, over UART, or as a file for the receiver's Wi-Fi
+  update page.
+- **Releases** are tagged `4.1.0-triklet-<version>`: the ExpressLRS release, then the triklet release that
+  `src/triklet` is pinned to.
+- **The code**: triklet is the `src/triklet` submodule; `src/lib/TRIKLET` connects it to the receiver. The
+  commits after the `4.1.0` tag are everything this fork changes.
+- **Problems** go to [triklet's issues](https://github.com/triklet/triklet/issues), not to ExpressLRS.
+
+The ExpressLRS README follows.
+
+---
+
 ![Banner](https://github.com/ExpressLRS/ExpressLRS-Hardware/blob/master/img/banner.png?raw=true)
 
 <center>
