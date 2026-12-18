@@ -75,7 +75,7 @@ protected:
      * @param callback Optional callback function to be called when the parameter is updated
      * @param parent Parent parameter index, defaults to 0 for root level parameters
      */
-    void registerParameter(void *definition, const parameterHandlerCallback &callback = nullptr, uint8_t parent = 0);
+    bool registerParameter(void *definition, const parameterHandlerCallback &callback = nullptr, uint8_t parent = 0);
 
     /**
      * Sends device information to the CRSF network.

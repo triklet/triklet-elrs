@@ -274,13 +274,17 @@ void CRSFEndpoint::sendCommandResponse(commandParameter *cmd, const commandStep_
     pushResponseChunk(cmd);
 }
 
-void CRSFEndpoint::registerParameter(void *definition, const parameterHandlerCallback &callback, const uint8_t parent)
+bool CRSFEndpoint::registerParameter(void *definition, const parameterHandlerCallback &callback, const uint8_t parent)
 {
     // On the first call we initialise the root folder
     if (lastParameter == 0)
     {
         paramDefinitions[0] = (propertiesCommon *)&paramRootFolder;
         paramCallbacks[0] = nullptr;
+    }
+    if (lastParameter >= MAX_CRSF_PARAMETERS - 1)
+    {
+        return false;
     }
     // Add the new parameter definition to the list
     const auto p = (propertiesCommon *)definition;
@@ -289,6 +293,7 @@ void CRSFEndpoint::registerParameter(void *definition, const parameterHandlerCal
     p->parent = parent;
     paramDefinitions[lastParameter] = p;
     paramCallbacks[lastParameter] = callback;
+    return true;
 }
 
 void CRSFEndpoint::parameterUpdateReq(const crsf_addr_e origin, const uint8_t parameterType, const uint8_t parameterIndex, void *payload)

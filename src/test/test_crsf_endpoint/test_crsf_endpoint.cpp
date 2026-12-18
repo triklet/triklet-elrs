@@ -64,6 +64,8 @@ public:
         }
     }
 
+    bool add(void *definition) { return registerParameter(definition); }
+
     void reset()
     {
         handleMessageCalled = false;
@@ -271,6 +273,19 @@ void test_ProcessMessage_SimpleFrame_AddressedToOther_KnownConnector()
     TEST_ASSERT_TRUE(connector3->forwardMessageCalled);
 }
 
+void test_RegisterParameter_RefusesPastTheTable()
+{
+    static commandParameter params[MAX_CRSF_PARAMETERS];
+    for (int i = 0; i < MAX_CRSF_PARAMETERS - 1; i++)
+    {
+        TEST_ASSERT_TRUE(testEndpoint->add(&params[i]));
+        TEST_ASSERT_EQUAL_UINT8(i + 1, params[i].common.id);
+    }
+    params[MAX_CRSF_PARAMETERS - 1].common.id = 0xAA;
+    TEST_ASSERT_FALSE(testEndpoint->add(&params[MAX_CRSF_PARAMETERS - 1]));
+    TEST_ASSERT_EQUAL_UINT8(0xAA, params[MAX_CRSF_PARAMETERS - 1].common.id);
+}
+
 // --- Test Runner ---
 int main()
 {
@@ -284,5 +299,6 @@ int main()
     RUN_TEST(test_ProcessMessage_Broadcast_FromConnector2);
     RUN_TEST(test_ProcessMessage_ExtendedFrameFromConnector_CallsAddDevice);
     RUN_TEST(test_ProcessMessage_SimpleFrame_AddressedToOther_KnownConnector);
+    RUN_TEST(test_RegisterParameter_RefusesPastTheTable);
     return UNITY_END();
 }
