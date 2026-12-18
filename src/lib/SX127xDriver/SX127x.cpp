@@ -98,7 +98,10 @@ bool SX127xDriver::Begin(uint32_t minimumFrequency, uint32_t maximumFrequency)
 
 void SX127xDriver::End()
 {
-  SetMode(SX127x_OPMODE_SLEEP, SX12XX_Radio_All);
+  if (currOpmode != SX127x_OPMODE_SLEEP)
+  {
+    SetMode(SX127x_OPMODE_SLEEP, SX12XX_Radio_All);
+  }
   hal.end();
   RFAMP.TXRXdisable();
   RemoveCallbacks();
