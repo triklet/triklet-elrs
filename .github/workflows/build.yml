@@ -1,5 +1,7 @@
 name: Build ExpressLRS
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   build-and-validate-artifacts:
     runs-on: ubuntu-latest
