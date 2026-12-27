@@ -24,7 +24,11 @@ public:
 
     void close();
 
-    bool windowOpen() const { return entry_.gestureMayRun() && !closed_; }
+    void pause();
+
+    void resume(uint32_t now);
+
+    bool windowOpen() const { return entry_.gestureMayRun() && shut_ == Shut::Open; }
 
     uint8_t progress() const { return gesture_.progress(); }
 
@@ -35,6 +39,13 @@ private:
 
     SetupEntry entry_;
     StickGesture gesture_;
+    enum class Shut : uint8_t
+    {
+        Open,
+        Paused,
+        Closed,
+    };
+
     bool sampled_ = false;
-    bool closed_ = false;
+    Shut shut_ = Shut::Open;
 };

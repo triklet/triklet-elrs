@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 
+#include "FcState.h"
 #include "TrikletSettings.h"
 
 void trikletSetupPrepare(TrikletSettings &settings);
@@ -12,10 +13,8 @@ bool trikletSetupWebIsUp();
 
 bool trikletSetupWindowOpen();
 
-bool trikletLoopRuns();
-
 void trikletSetupOpen();
 
-void trikletSetupPublish(uint32_t now);
+void trikletSetupPublish(uint32_t now, const FcLinkFacts &fc);
 
 void trikletWebUpdate();

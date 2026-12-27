@@ -22,7 +22,7 @@ void TrikletEntry::begin(uint32_t now)
     entry_.begin(now);
     gesture_.abandon();
     sampled_ = false;
-    closed_ = false;
+    shut_ = Shut::Open;
 }
 
 void TrikletEntry::sample(const ControlSample &handset, const RxMap &map, uint32_t now)
@@ -46,7 +46,7 @@ void TrikletEntry::press(uint32_t now)
 
 void TrikletEntry::capture(SetupAuthority a, uint32_t now)
 {
-    if (!closed_)
+    if (shut_ == Shut::Open)
     {
         (void)entry_.capture(a, now);
     }
@@ -76,8 +76,25 @@ bool TrikletEntry::update(uint32_t now, ArmedReading armed, bool fcIdentified)
 
 void TrikletEntry::close()
 {
-    closed_ = true;
+    shut_ = Shut::Closed;
     gesture_.abandon();
+}
+
+void TrikletEntry::pause()
+{
+    if (windowOpen())
+    {
+        shut_ = Shut::Paused;
+        gesture_.abandon();
+    }
+}
+
+void TrikletEntry::resume(uint32_t now)
+{
+    if (shut_ == Shut::Paused)
+    {
+        begin(now);
+    }
 }
 
 #endif

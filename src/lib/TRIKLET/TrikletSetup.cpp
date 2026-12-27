@@ -12,6 +12,7 @@
 #include "SetupApply.h"
 #include "SetupStage.h"
 #include "Store.h"
+#include "TrikletLoop.h"
 #include "TrikletSnapshot.h"
 #include "TrikletWebEdits.h"
 
@@ -59,14 +60,16 @@ void trikletSetupOpen()
     }
 }
 
-void trikletSetupPublish(uint32_t now)
+void trikletSetupPublish(uint32_t now, const FcLinkFacts &fc)
 {
     if (setupStageDue(now))
     {
         SnapshotSources src;
         src.mode = BridgeMode::Setup;
+        src.link = fc;
         src.target = product_name;
         src.firmware = version;
+        src.maxAux = trikletLinkAux();
         (void)setupStagePublish(now, src, kNoConditions);
     }
 }
@@ -89,6 +92,11 @@ void cameraReleaseBond(const CameraRecord &record)
 bool cameraMakeRoomForBond(const CameraRecord &record)
 {
     return settings->runtime().makeRoomForBond(record);
+}
+
+bool cameraPairingWouldReplaceSet()
+{
+    return settings->runtime().pairingWouldReplaceStoredSet();
 }
 
 #endif

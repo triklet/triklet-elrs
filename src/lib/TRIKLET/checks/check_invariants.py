@@ -18,6 +18,9 @@ I1_WRITES = re.compile(
 I1_CALLS = re.compile(r'\b(LostConnection|sendImmediateRC|setFailsafe|attachInterrupt|setConnectionState)\s*\(')
 I1_SETUP = re.compile(r'\bsetWifiUpdateMode\s*\(')
 I1_SETUP_FILE = 'lib/TRIKLET/devTriklet.cpp'
+I1_ENTER = re.compile(r'\bacts_\.enterWifi\s*\(')
+I1_ENTER_FILE = 'lib/TRIKLET/TrikletRxLoop.cpp'
+I1_ENTER_ENTRY = 'TrikletRxLoop::windowUpdate'
 I6_WRITES = re.compile(
     r'\b(nvs_set_\w+|nvs_erase_\w+|nvs_commit|nvs_flash_erase\w*|Preferences|EEPROM|LittleFS|SPIFFS'
     r'|esp_partition_(write|erase)\w*|(spi|esp)_flash_(write|erase)\w*)\b')
@@ -30,11 +33,20 @@ I7_CALLS = re.compile(r'(?<![.>])\b(esp_restart|abort|assert|configASSERT|ESP_ER
 PRIMITIVE_KEPT = {'lib/TRIKLET/TrikletMark.cpp': 'volatile'}
 
 LOOP_ENTRIES = {
-    'lib/TRIKLET/devTriklet.cpp': ['initialize', 'start', 'timeout', 'event', 'sampleChannels',
-                                   'setupWindowUpdate', 'setupFeedbackPublish', 'trikletSavePending',
+    'lib/TRIKLET/devTriklet.cpp': ['initialize', 'start', 'timeout', 'event', 'sampleChannels', 'rxFacts',
+                                   'enterWifi', 'windowClosed', 'commitSettings', 'configSaved',
+                                   'publishOutcome', 'trikletSaveCommand', 'trikletSavePending',
                                    'trikletSaveInWindow'],
+    'lib/TRIKLET/TrikletMspLink.cpp': ['TrikletMspLink::pump', 'TrikletMspLink::handleRaw',
+                                       'TrikletMspLink::handleMessage', 'TrikletMspLink::deliver'],
 }
-I5_CALLS = re.compile(r'\b(delay|vTaskDelay|portMAX_DELAY|malloc|calloc|realloc)\b|\bnew\s+[A-Za-z_]')
+LOOP_FILES = {'lib/TRIKLET/TrikletRxLoop.cpp', 'lib/TRIKLET/TrikletLuaFolder.cpp'}
+I5_CALLS = re.compile(r'\b(delay|vTaskDelay|portMAX_DELAY|rtosSleepMs|rtosPark|malloc|calloc|realloc)\b'
+                      r'|\bnew\s+[A-Za-z_]')
+I5_CALL = re.compile(r'(?<![\w.>:])([A-Za-z_]\w*)\s*\(')
+I5_MEMBER_CALL = re.compile(r'\b([A-Za-z_]\w*)\s*\.\s*([A-Za-z_]\w*)\s*\(')
+I5_OBJECT = re.compile(r'^static\s+(?:const\s+)?([A-Z]\w*)\s+(\w+)\s*(?:\(([^)]*)\)|=\s*\{([^}]*)\})\s*;', re.M)
+I5_EXEMPT = {('lib/TRIKLET/devTriklet.cpp', 'event'): {'stopper.stop'}}
 
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]')
 NIMBLE_HEADERS = re.compile(r'^(NimBLE\w*\.h|BleCentral\.h|os/endian\.h|host/\S+|nimble/\S+)$')
@@ -144,19 +156,134 @@ def stock_findings():
     return findings
 
 
+def block_end(text, i):
+    depth = 1
+    while depth and i < len(text):
+        depth += {'{': 1, '}': -1}.get(text[i], 0)
+        i += 1
+    return i
+
+
 def body_of(text, name):
     m = re.search(r'^(static\s+)?[\w:<>]+\s+' + re.escape(name) + r'\s*\([^)]*\)\s*\{', text, flags=re.M)
     if m is None:
         return None, 0
-    depth, i = 1, m.end()
-    while depth and i < len(text):
-        depth += {'{': 1, '}': -1}.get(text[i], 0)
-        i += 1
-    return text[m.start():i], text.count('\n', 0, m.start())
+    return text[m.start():block_end(text, m.end())], text.count('\n', 0, m.start())
+
+
+CONFIG_WINDOW = 'CheckConfigChangePending'
+WINDOW_OPENERS = {'config.IsModified()', 'trikletSavePending()'}
+WINDOW_GUARD = '!InBindingMode'
+
+
+def depths(text):
+    out, depth = [], 0
+    for c in text:
+        depth += {'(': 1, ')': -1}.get(c, 0)
+        out.append(depth)
+    return out
+
+
+def top_level(text, op):
+    text = re.sub(r'\s+', '', text)
+    cuts = [i for i, d in enumerate(depths(text)) if d == 0 and text.startswith(op, i)]
+    parts = [text[a:b] for a, b in zip([0] + [i + len(op) for i in cuts], cuts + [len(text)])]
+    out = []
+    for part in parts:
+        while part.startswith('(') and 0 not in depths(part)[:-1]:
+            part = part[1:-1]
+        out.append(part)
+    return out
+
+
+def window_condition(cond):
+    terms = top_level(cond, '&&')
+    return WINDOW_GUARD in terms and any(WINDOW_OPENERS <= set(top_level(t, '||')) for t in terms)
+
+
+WINDOW_STEPS = ('LostConnection(false)', 'trikletSaveInWindow()', 'Radio.RXnb()')
+
+
+def unconditional(block, at):
+    before = block[:at]
+    return before.count('{') == before.count('}') and before.rstrip()[-1:] in ('', ';', '}')
+
+
+def window_findings():
+    with open(os.path.join(SRC, SHIM_INCLUDER), encoding='utf-8', errors='replace') as f:
+        body, _ = body_of('\n'.join(code_lines(f.read())), CONFIG_WINDOW)
+    if body is None:
+        return ['%s: I8: %s() not found' % (SHIM_INCLUDER, CONFIG_WINDOW)]
+    cond = re.search(r'\bif\s*\((.*?)\)\s*\{', body, flags=re.S)
+    if cond is None or not window_condition(cond.group(1)):
+        return ['%s: I8: the window\'s condition is not (config.IsModified() || trikletSavePending())'
+                ' && !InBindingMode' % SHIM_INCLUDER]
+    block = body[cond.end():block_end(body, cond.end()) - 1]
+    at = [block.find(step) for step in WINDOW_STEPS]
+    if -1 in at or at != sorted(at):
+        return ['%s: I8: the window\'s block does not run %s in order' % (SHIM_INCLUDER, ', '.join(WINDOW_STEPS))]
+    nested = [step for step, i in zip(WINDOW_STEPS, at) if not unconditional(block, i)]
+    if nested:
+        return ['%s: I8: the window\'s block runs %s conditionally' % (SHIM_INCLUDER, ', '.join(nested))]
+    return []
+
+
+def shim_body(texts, rel, name):
+    for where in [rel] + sorted(texts):
+        body, first = body_of(texts[where], name)
+        if body is not None:
+            return where, body, first
+    return None
+
+
+def reached(texts, rel, body, skip):
+    objects = {m.group(2): m for m in I5_OBJECT.finditer(texts[rel])}
+    out = []
+    for m in I5_MEMBER_CALL.finditer(body):
+        call = '%s.%s' % (m.group(1), m.group(2))
+        obj = objects.get(m.group(1))
+        if call in skip or obj is None:
+            continue
+        out.append('%s::%s' % (obj.group(1), m.group(2)))
+        for arg in re.findall(r'\w+', obj.group(3) or ''):
+            table = objects.get(arg)
+            if table is not None and table.group(4) is not None:
+                out += re.findall(r'\w+', table.group(4))
+    out += [m.group(1) for m in I5_CALL.finditer(body)]
+    found = [shim_body(texts, rel, name) for name in out]
+    return [(where, b, first) for where, b, first in filter(None, found)]
+
+
+def loop_entry_findings(texts):
+    findings, flagged = [], set()
+    for rel, entries in LOOP_ENTRIES.items():
+        for entry in entries:
+            body, first = body_of(texts[rel], entry)
+            if body is None:
+                findings.append('%s: I5: entry point %s() not found' % (rel, entry))
+                continue
+            skip = I5_EXEMPT.get((rel, entry), set())
+            for call in sorted(skip):
+                if re.sub(r'\s+', '', body).count(call + '(') != 1:
+                    findings.append('%s: I5: exempt call %s() not once in %s()' % (rel, call, entry))
+            queue, seen = [(rel, body, first)], set()
+            while queue:
+                where, b, at = queue.pop()
+                if (where, at) in seen:
+                    continue
+                seen.add((where, at))
+                for n, line in enumerate(b.split('\n'), at + 1):
+                    m = I5_CALLS.search(line)
+                    if m and (where, n) not in flagged:
+                        flagged.add((where, n))
+                        findings.append('%s:%d: I5: %s() reaches %s' % (where, n, entry, m.group(0).strip()))
+                queue += reached(texts, where, b, skip if where == rel and at == first else set())
+    return findings
 
 
 def main():
     findings = []
+    texts = {}
     count = 0
     for rel in sources(SRC, TREES):
         count += 1
@@ -177,6 +304,10 @@ def main():
             m = I1_SETUP.search(line)
             if m and rel != I1_SETUP_FILE:
                 findings.append('%s:%d: I1: %s' % (rel, n, m.group(0).strip()))
+            if rel in LOOP_FILES:
+                m = I5_CALLS.search(line)
+                if m:
+                    findings.append('%s:%d: I5: %s' % (rel, n, m.group(0).strip()))
             m = I6_WRITES.search(line)
             if m and rel != I6_WRITER:
                 findings.append('%s:%d: I6: %s' % (rel, n, m.group(0).strip()))
@@ -188,15 +319,14 @@ def main():
                     if PRIMITIVE_KEPT.get(rel) != m.group(0):
                         findings.append('%s:%d: tasks: %s' % (rel, n, m.group(0)))
         text = '\n'.join(lines)
-        for entry in LOOP_ENTRIES.get(rel, []):
-            body, first = body_of(text, entry)
-            if body is None:
-                findings.append('%s: I5: entry point %s() not found' % (rel, entry))
-                continue
-            for n, line in enumerate(body.split('\n'), first + 1):
-                m = I5_CALLS.search(line)
-                if m:
-                    findings.append('%s:%d: I5: %s() %s' % (rel, n, entry, m.group(0).strip()))
+        if shim:
+            texts[rel] = text
+        if rel == I1_ENTER_FILE:
+            body, _ = body_of(text, I1_ENTER_ENTRY)
+            if len(I1_ENTER.findall(text)) != len(I1_ENTER.findall(body or '')):
+                findings.append('%s: I1: enterWifi() outside %s()' % (rel, I1_ENTER_ENTRY))
+    findings += loop_entry_findings(texts)
+    findings += window_findings()
     findings += stock_findings()
     for f in findings:
         print(f)
