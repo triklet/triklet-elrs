@@ -49,11 +49,11 @@ void TcpMspConnector::handleTimeOut(void *arg, AsyncClient *client, uint32_t tim
 void TcpMspConnector::handleError(void *arg, AsyncClient *client, int8_t error)
 {
     DBGLN("TCP(%x) connection error %s", client, client->errorToString(error));
-    ((TcpMspConnector *)arg)->clientDisconnect(client);
 }
 
 void TcpMspConnector::clientConnect(AsyncClient *client)
 {
+    AsyncClient *old = nullptr;
     {
 #if defined(PLATFORM_ESP32)
         std::lock_guard<std::mutex> lock(mutex);
@@ -65,9 +65,13 @@ void TcpMspConnector::clientConnect(AsyncClient *client)
         if (TCPclient != nullptr)
         {
             crsf2msp->reset();
-            TCPclient->close();
+            old = TCPclient;
             TCPclient = client;
         }
+    }
+    if (old != nullptr)
+    {
+        old->close();
     }
 
     // register events
@@ -89,6 +93,7 @@ void TcpMspConnector::clientDisconnect(AsyncClient *client)
             TCPclient = nullptr;
         }
     }
+    client->onDisconnect(nullptr, nullptr);
     client->close();
     delete client;
 }
