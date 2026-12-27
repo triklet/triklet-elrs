@@ -151,7 +151,7 @@ private:
 
     std::set<CRSFConnector *> connectors;
     std::set<CRSFEndpoint *> endpoints;
-#if defined(PLATFORM_ESP32)
+#if defined(PLATFORM_ESP32) || defined(UNIT_TEST)
     void *task = nullptr;
     mutable FIFO<2048> queued;
 #endif
