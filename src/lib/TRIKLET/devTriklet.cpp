@@ -17,19 +17,20 @@
 #include "RtosQueue.h"
 #include "RtosTask.h"
 #include "RtosWake.h"
-#include "SamplePublisher.h"
 #include "SetupFeedback.h"
 #include "Store.h"
 #include "TrikletCamera.h"
 #include "TrikletChannels.h"
-#include "TrikletEntry.h"
+#include "TrikletFcSeen.h"
 #include "TrikletHostMode.h"
 #include "TrikletLoop.h"
 #include "TrikletMsp.h"
+#include "TrikletRxLoop.h"
 #include "TrikletSettings.h"
 #include "TrikletSetup.h"
 #include "TrikletSources.h"
 #include "TrikletStop.h"
+#include "WifiPage.h"
 
 static constexpr uint32_t kSamplePeriodMs = 20;
 
@@ -53,8 +54,6 @@ extern uint32_t LastValidPacket;
 
 static TrikletSettings settings;
 static TrikletStagedEdits edits;
-static TrikletSave save;
-static TrikletIdentify identify;
 static RtosWord<bool> active(false);
 static RtosWord<bool> taskFailed(false);
 
@@ -73,12 +72,6 @@ TrikletStagedEdits &trikletStaged()
     return edits;
 }
 
-TrikletIdentify &trikletIdentify()
-{
-    return identify;
-}
-
-static SamplePublisher publisher;
 struct TrikletInput
 {
     ControlSample sample;
@@ -88,20 +81,17 @@ static RtosQueue<TrikletInput, 1> inbox;
 static RtosQueue<BridgeConfig, 1> configInbox;
 static uint32_t lastSampleMs;
 static RtosWake loopWake;
-static RtosWord<TrikletHostMode> hostMode(TrikletHostMode::Run);
 static RtosWord<bool> parkWanted(false);
 static RtosWord<bool> loopParked(false);
-static RtosWord<TrikletFc> fcForLoop(TrikletFc::None);
-static RtosWord<bool> rxMapWanted(false);
-static_assert(sizeof(RtosWord<RxMap>) == sizeof(RtosWord<uint32_t>) &&
-                  alignof(RtosWord<RxMap>) == alignof(RtosWord<uint32_t>) && sizeof(RxMap) == 4,
-              "RxMap crosses as a word does");
-static RtosWord<RxMap> rxMapForLoop(kTrikletNoRxMap);
+static RtosWord<uint32_t> fcSeenWord(0);
 
-static TrikletEntry entry;
-static RtosWord<bool> pressWanted(false);
-static RtosWord<bool> windowOpenNow(false);
-static RtosWord<uint8_t> gestureProgress(0);
+uint32_t trikletFcSeenWord()
+{
+    return fcSeenWord.get();
+}
+
+static_assert(kTrikletMaxAux == CRSF_NUM_CHANNELS - ControlSample::kFirstAuxIndex, "the last AUX is the last channel");
+
 static RtosQueue<SetupOutcome, 1> setupOutcomes;
 
 extern void setWifiUpdateMode();
@@ -111,6 +101,7 @@ static TrikletGate gate;
 static TrikletArmedReader armedReader;
 static TrikletPresence presence;
 static FcLink fcLink(msp, kSamplePeriodMs, kFcFloors, gate, armedReader);
+static TrikletFcSeen fcSeen;
 static SetupFeedback feedback;
 static BridgeConfig bridge;
 
@@ -127,14 +118,59 @@ static void requestPark()
     wakeLoop();
 }
 
-bool trikletLoopRuns()
+static void enterWifi()
 {
-    return loopWake.bound() && !parkWanted.get();
+    setWifiUpdateMode();
+}
+
+static void windowClosed()
+{
+    devicesTriggerEvent(EVENT_TRIKLET_WINDOW_CLOSED);
+}
+
+static CommitResult commitSettings(const BridgeConfig &next)
+{
+    storeWritesAllow(true);
+    const CommitResult result = settings.commit(next);
+    storeWritesAllow(false);
+    return result;
+}
+
+static void configSaved(const BridgeConfig &cfg)
+{
+    configInbox.sendNewest(cfg);
+    wakeLoop();
+}
+
+static void publishOutcome(const SetupOutcome &o)
+{
+    setupOutcomes.sendNewest(o);
+    wakeLoop();
+}
+
+static const TrikletRxActs rxActs = {trikletArmedOnLoop, enterWifi, windowClosed,
+                                     commitSettings, configSaved, publishOutcome};
+static TrikletRxLoop rxLoop(settings, edits, rxActs);
+
+static TrikletRxFacts rxFacts()
+{
+    return {connectionState == wifiUpdate, connectionState == serialUpdate, InBindingMode,
+            connectionState == disconnected, hwTimer::running, cameraFunctionGated()};
+}
+
+TrikletIdentify &trikletIdentify()
+{
+    return rxLoop.identify();
+}
+
+uint8_t trikletLinkAux()
+{
+    return rxLoop.carriedAux();
 }
 
 bool trikletSetupWindowOpen()
 {
-    return windowOpenNow.get();
+    return rxLoop.windowOpen();
 }
 
 static bool loopHasParked()
@@ -157,7 +193,9 @@ static TrikletStopper stopper(stopActs);
 
 bool trikletStopForUpload()
 {
-    return stopper.stop(kUploadStopBoundMs) == TrikletStopResult::Stopped;
+    const bool stopped = stopper.stop(kUploadStopBoundMs) == TrikletStopResult::Stopped;
+    wifiPageClose();
+    return stopped;
 }
 
 static TrikletFc identifiedFc()
@@ -206,18 +244,20 @@ static void trikletLoop(void *)
         {
             fcLink.fcAbsent();
         }
-        const TrikletPassFacts facts = trikletPassFacts(hostMode.get());
+        const TrikletPassFacts facts = trikletPassFacts(rxLoop.hostMode());
         passMode = facts.mode;
-        fcLink.setRxMapWanted(rxMapWanted.get());
+        fcLink.setRxMapWanted(rxLoop.rxMapWanted());
         bridgePass(now, {facts.mode, bridge, facts.quiet, input.identifyOpen});
     }
 }
 
 BridgeMode bridgeHostAfterControls(uint32_t now)
 {
-    fcForLoop.set(identifiedFc());
+    rxLoop.setFc(identifiedFc());
+    fcSeen.update(fcLink.facts(now));
+    fcSeenWord.set(trikletFcWord(fcSeen.facts()));
     RxMap map;
-    rxMapForLoop.set(fcLink.rxMap(map) ? map : kTrikletNoRxMap);
+    rxLoop.setRxMap(fcLink.rxMap(map) ? map : kTrikletNoRxMap);
     armedReader.update(now);
     if (passMode == BridgeMode::Setup)
     {
@@ -233,12 +273,12 @@ bool bridgeHostBeforeOsd(uint32_t now, OsdElements &shown)
     {
         feedback.outcome(o, now);
     }
-    return feedback.show(gestureProgress.get(), now, shown);
+    return feedback.show(rxLoop.gestureProgress(), now, shown);
 }
 
 void bridgeHostServe(uint32_t now)
 {
-    trikletSetupPublish(now);
+    trikletSetupPublish(now, fcSeen.facts());
     trikletWebUpdate();
 }
 
@@ -260,9 +300,8 @@ static bool initialize()
     trikletMspBegin(wakeLoop);
     trikletCameraPrepare(settings.runtime());
     trikletSetupPrepare(settings);
-    registerButtonFunction(ACTION_TRIKLET_SETUP, []() { pressWanted.set(true); });
-    entry.begin(millis());
-    windowOpenNow.set(entry.windowOpen());
+    registerButtonFunction(ACTION_TRIKLET_SETUP, []() { rxLoop.press(); });
+    rxLoop.begin(millis());
     active.set(true);
     return true;
 }
@@ -280,22 +319,13 @@ static int start()
 
 static int event()
 {
-    if (connectionState == wifiUpdate || connectionState == serialUpdate || InBindingMode)
-    {
-        entry.close();
-        windowOpenNow.set(false);
-        rxMapWanted.set(false);
-    }
-    if (connectionState == serialUpdate)
+    const TrikletRxFacts facts = rxFacts();
+    rxLoop.hostEvent(facts, millis());
+    if (facts.serialUpdate)
     {
         (void)stopper.stop(kSerialStopBoundMs);
         return DURATION_NEVER;
     }
-    if (connectionState == wifiUpdate && hostMode.get() != TrikletHostMode::WifiMode)
-    {
-        edits.reset(settings.saved().bridge);
-    }
-    hostMode.set(trikletHostModeNext(hostMode.get(), connectionState == wifiUpdate, InBindingMode));
     wakeLoop();
     return DURATION_IGNORE;
 }
@@ -309,129 +339,40 @@ static void sampleChannels(uint32_t now)
     {
         sample.count = trikletCopyChannels(ChannelData, CRSF_NUM_CHANNELS, sample.values);
     }
-    publisher.publish(sample);
-    (void)publisher.take(sample);
-    identify.update(sample, now);
-    entry.sample(sample, rxMapForLoop.get(), now);
-    inbox.sendNewest({sample, identify.active()});
+    rxLoop.sample(sample, trikletCarriedAux(OtaIsFullRes, OtaSwitchModeCurrent), now);
+    inbox.sendNewest({sample, rxLoop.identify().active()});
     wakeLoop();
-}
-
-static bool armedOnLoop(uint32_t now)
-{
-    return trikletArmedOnLoop(fcForLoop.get(), isArmed, now);
 }
 
 TrikletSaveReply trikletSaveCommand(TrikletStep step, uint32_t now)
 {
-    if (hostMode.get() == TrikletHostMode::WifiMode)
-    {
-        return {TrikletStep::Idle, ""};
-    }
-    TrikletSaveFacts facts = {};
-    if (step == TrikletStep::Click || step == TrikletStep::Confirmed)
-    {
-        static char item[TrikletStagedEdits::kItemChars + 1];
-        edits.firstPending(item, sizeof item);
-        facts.pending = edits.pendingCount();
-        facts.firstItem = item;
-        facts.armed = armedOnLoop(now);
-        facts.verdict = settings.check(edits.compose());
-    }
-    return save.onCommand(step, facts, now);
+    return rxLoop.saveCommand(step, isArmed, now);
 }
 
 bool trikletSavePending()
 {
-    return hostMode.get() != TrikletHostMode::WifiMode && save.confirmed() && save.due(millis());
+    return rxLoop.savePending(isArmed, millis());
 }
 
 void trikletSaveInWindow()
 {
-    const uint32_t now = millis();
-    if (hostMode.get() == TrikletHostMode::WifiMode)
-    {
-        return;
-    }
-    if (!save.mayWrite(armedOnLoop(now), connectionState == disconnected, hwTimer::running, now))
-    {
-        return;
-    }
-    const BridgeConfig next = edits.compose();
-    storeWritesAllow(true);
-    const CommitResult result = settings.commit(next);
-    storeWritesAllow(false);
-    save.finished(result, next.cameraFunction == cameraFunctionGated());
-    if (result.ok())
-    {
-        edits.reset(settings.saved().bridge);
-        configInbox.sendNewest(settings.saved().bridge);
-        wakeLoop();
-    }
-}
-
-static ArmedReading armedReadingOnLoop(bool fcIdentified, uint32_t now)
-{
-    if (isArmed || (fcIdentified && armedOnLoop(now)))
-    {
-        return ArmedReading::Armed;
-    }
-    return fcIdentified ? ArmedReading::Disarmed : ArmedReading::Unknown;
-}
-
-static void setupWindowUpdate(uint32_t now)
-{
-    if (!entry.windowOpen())
-    {
-        return;
-    }
-    if (pressWanted.get())
-    {
-        pressWanted.set(false);
-        entry.press(now);
-    }
-    const TrikletFc fc = fcForLoop.get();
-    const bool fcIdentified = fc != TrikletFc::None;
-    if (entry.update(now, armedReadingOnLoop(fcIdentified, now), fcIdentified))
-    {
-        setWifiUpdateMode();
-    }
-    if (!entry.windowOpen())
-    {
-        windowOpenNow.set(false);
-        rxMapWanted.set(false);
-        devicesTriggerEvent(EVENT_TRIKLET_WINDOW_CLOSED);
-        return;
-    }
-    rxMapWanted.set(fcIdentified && !trikletArmedOnLoop(fc, isArmed, now));
-}
-
-static void setupFeedbackPublish()
-{
-    SetupOutcome o;
-    if (entry.takeOutcome(o))
-    {
-        setupOutcomes.sendNewest(o);
-        wakeLoop();
-    }
-    gestureProgress.set(entry.windowOpen() ? entry.progress() : 0);
+    rxLoop.saveInWindow(rxFacts(), isArmed, millis());
 }
 
 static int timeout()
 {
     const uint32_t now = millis();
-    if (save.confirmed())
-    {
-        save.expire(armedOnLoop(now), now);
-    }
+    rxLoop.expireSave(isArmed, now);
     trikletMspPump(now);
     if (now - lastSampleMs >= kSamplePeriodMs)
     {
         lastSampleMs = now;
         sampleChannels(now);
     }
-    setupWindowUpdate(now);
-    setupFeedbackPublish();
+    rxLoop.windowUpdate(isArmed, now);
+    rxLoop.feedbackPublish();
+    trikletLuaFcRefresh();
+    trikletLuaChannelsRefresh();
     return kPumpPeriodMs;
 }
 

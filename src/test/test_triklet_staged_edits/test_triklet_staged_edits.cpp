@@ -5,6 +5,7 @@
 #include "CameraMode.h"
 #include "ConfigDefaults.h"
 #include "ConfigValidate.h"
+#include "TrikletChannels.h"
 #include "TrikletStagedEdits.h"
 
 void setUp() {}
@@ -69,7 +70,30 @@ void test_a_kind_the_action_may_not_take_is_refused()
     TEST_ASSERT_FALSE(e.stageKind(ControlAction::Mode, ControlKind::Switch));
     TEST_ASSERT_FALSE(e.stageKind(ControlAction::SwitchCamera, ControlKind::Switch));
     TEST_ASSERT_FALSE(e.stageKind(ControlAction::SwitchCamera, ControlKind::Selector));
-    TEST_ASSERT_FALSE(e.stageAux(ControlAction::Record, kTrikletMaxAux + 1));
+    TEST_ASSERT_EQUAL_UINT8(0, e.pendingCount());
+}
+
+void test_a_channel_past_the_link_is_refused()
+{
+    TrikletStagedEdits e;
+    e.reset(defaults());
+    TEST_ASSERT_FALSE(e.stageAux(ControlAction::Record, 5, 4));
+    TEST_ASSERT_EQUAL_UINT8(0, e.aux(ControlAction::Record));
+    TEST_ASSERT_TRUE(e.stageAux(ControlAction::Record, 4, 4));
+    TEST_ASSERT_EQUAL_UINT8(1, e.pendingCount());
+}
+
+void test_the_saved_channel_past_the_link_may_be_staged_back()
+{
+    BridgeConfig b = defaults();
+    b.record.kind = ControlKind::Trigger;
+    b.record.aux = 10;
+    TrikletStagedEdits e;
+    e.reset(b);
+    TEST_ASSERT_EQUAL_UINT8(10, e.savedAux(ControlAction::Record));
+    TEST_ASSERT_TRUE(e.stageAux(ControlAction::Record, 3, 8));
+    TEST_ASSERT_FALSE(e.stageAux(ControlAction::Record, 9, 8));
+    TEST_ASSERT_TRUE(e.stageAux(ControlAction::Record, 10, 8));
     TEST_ASSERT_EQUAL_UINT8(0, e.pendingCount());
 }
 
@@ -77,12 +101,12 @@ void test_setting_a_field_back_leaves_nothing_pending()
 {
     TrikletStagedEdits e;
     e.reset(defaults());
-    TEST_ASSERT_TRUE(e.stageAux(ControlAction::Record, 5));
+    TEST_ASSERT_TRUE(e.stageAux(ControlAction::Record, 5, kTrikletMaxAux));
     TEST_ASSERT_TRUE(e.stageKind(ControlAction::Mode, ControlKind::Selector));
     e.stageBridge(false);
     TEST_ASSERT_EQUAL_UINT8(3, e.pendingCount());
 
-    TEST_ASSERT_TRUE(e.stageAux(ControlAction::Record, 0));
+    TEST_ASSERT_TRUE(e.stageAux(ControlAction::Record, 0, kTrikletMaxAux));
     TEST_ASSERT_TRUE(e.stageKind(ControlAction::Mode, ControlKind::Trigger));
     e.stageBridge(true);
     TEST_ASSERT_EQUAL_UINT8(0, e.pendingCount());
@@ -103,7 +127,7 @@ void test_the_first_pending_item_follows_the_order()
     TEST_ASSERT_EQUAL_STRING("Bridge Off", item);
 
     TEST_ASSERT_TRUE(e.stageKind(ControlAction::SwitchCamera, ControlKind::Trigger));
-    TEST_ASSERT_TRUE(e.stageAux(ControlAction::SwitchCamera, 12));
+    TEST_ASSERT_TRUE(e.stageAux(ControlAction::SwitchCamera, 12, kTrikletMaxAux));
     e.firstPending(item, sizeof item);
     TEST_ASSERT_EQUAL_STRING("Cam AUX12", item);
 
@@ -115,7 +139,7 @@ void test_the_first_pending_item_follows_the_order()
     e.firstPending(item, sizeof item);
     TEST_ASSERT_EQUAL_STRING("Rec Switch", item);
 
-    TEST_ASSERT_TRUE(e.stageAux(ControlAction::Record, 5));
+    TEST_ASSERT_TRUE(e.stageAux(ControlAction::Record, 5, kTrikletMaxAux));
     e.firstPending(item, sizeof item);
     TEST_ASSERT_EQUAL_STRING("Rec AUX5", item);
     TEST_ASSERT_EQUAL_UINT8(6, e.pendingCount());
@@ -127,7 +151,7 @@ void test_a_channel_cleared_reads_off()
     b.record.aux = 4;
     TrikletStagedEdits e;
     e.reset(b);
-    TEST_ASSERT_TRUE(e.stageAux(ControlAction::Record, 0));
+    TEST_ASSERT_TRUE(e.stageAux(ControlAction::Record, 0, kTrikletMaxAux));
     char item[16];
     e.firstPending(item, sizeof item);
     TEST_ASSERT_EQUAL_STRING("Rec Off", item);
@@ -140,7 +164,7 @@ void test_a_channel_change_keeps_the_positions()
     b.record.range = {1200, 1600};
     TrikletStagedEdits e;
     e.reset(b);
-    TEST_ASSERT_TRUE(e.stageAux(ControlAction::Record, 6));
+    TEST_ASSERT_TRUE(e.stageAux(ControlAction::Record, 6, kTrikletMaxAux));
     const BridgeConfig c = e.compose();
     TEST_ASSERT_EQUAL_UINT8(6, c.record.aux);
     TEST_ASSERT_EQUAL_UINT16(1200, c.record.range.min);
@@ -247,7 +271,7 @@ void test_every_item_is_short()
     for (ControlAction a : kActions)
     {
         e.reset(b);
-        TEST_ASSERT_TRUE(e.stageAux(a, kTrikletMaxAux));
+        TEST_ASSERT_TRUE(e.stageAux(a, kTrikletMaxAux, kTrikletMaxAux));
         e.firstPending(item, sizeof item);
         TEST_ASSERT_TRUE(strlen(item) <= TrikletStagedEdits::kItemChars);
         for (ControlKind k : kKinds)
@@ -304,7 +328,7 @@ void test_every_composition_is_valid()
                         TrikletStagedEdits e;
                         e.reset(b);
                         TEST_ASSERT_TRUE(e.stageKind(a, k));
-                        TEST_ASSERT_TRUE(e.stageAux(a, aux));
+                        TEST_ASSERT_TRUE(e.stageAux(a, aux, kTrikletMaxAux));
                         const ConfigDocument doc = documentWith(e.compose());
                         const Verdict v = ConfigValidate::check(doc, none);
                         if (!v.ok)
@@ -330,6 +354,8 @@ int main()
     RUN_TEST(test_the_default_numbers);
     RUN_TEST(test_nothing_is_pending_after_a_reset);
     RUN_TEST(test_a_kind_the_action_may_not_take_is_refused);
+    RUN_TEST(test_a_channel_past_the_link_is_refused);
+    RUN_TEST(test_the_saved_channel_past_the_link_may_be_staged_back);
     RUN_TEST(test_setting_a_field_back_leaves_nothing_pending);
     RUN_TEST(test_the_first_pending_item_follows_the_order);
     RUN_TEST(test_a_channel_cleared_reads_off);

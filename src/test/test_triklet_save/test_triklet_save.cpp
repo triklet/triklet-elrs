@@ -121,6 +121,21 @@ void test_arming_before_the_window_drops_the_save()
     TEST_ASSERT_EQUAL_STRING("Refused: armed", s.onCommand(TrikletStep::Query, facts(3), 300).text);
 }
 
+void test_an_armed_due_save_wants_no_window_and_is_refused_once()
+{
+    TrikletSave s;
+    confirm(s, 0);
+    TEST_ASSERT_TRUE(s.due(300));
+    TEST_ASSERT_FALSE(s.wantsWindow(true, 300));
+    TEST_ASSERT_TRUE(s.wantsWindow(false, 300));
+    s.expire(true, 300);
+    TEST_ASSERT_EQUAL_STRING("Refused: armed", s.onCommand(TrikletStep::Query, facts(3), 300).text);
+    TEST_ASSERT_EQUAL_UINT16(1, s.counts().refusedArmed);
+    TEST_ASSERT_FALSE(s.wantsWindow(false, 400));
+    s.expire(true, 400);
+    TEST_ASSERT_EQUAL_UINT16(1, s.counts().refusedArmed);
+}
+
 void test_arming_seen_in_the_window_refuses_the_write()
 {
     TrikletSave s;
@@ -269,6 +284,7 @@ int main()
     RUN_TEST(test_a_bridge_change_asks_for_a_power_cycle);
     RUN_TEST(test_a_storage_error_is_shown);
     RUN_TEST(test_arming_before_the_window_drops_the_save);
+    RUN_TEST(test_an_armed_due_save_wants_no_window_and_is_refused_once);
     RUN_TEST(test_arming_seen_in_the_window_refuses_the_write);
     RUN_TEST(test_the_window_refuses_with_the_link_up_or_the_timer_running);
     RUN_TEST(test_a_window_with_no_save_due_writes_nothing);

@@ -54,6 +54,8 @@ public:
 
     bool due(uint32_t now) const;
 
+    bool wantsWindow(bool armed, uint32_t now) const { return due(now) && !armed; }
+
     void expire(bool armed, uint32_t now);
 
     bool mayWrite(bool armed, bool disconnected, bool timerRunning, uint32_t now);

@@ -9,6 +9,7 @@
 #include "SetupPage.h"
 #include "WifiPage.h"
 #include "WifiPageForms.h"
+#include "common.h"
 
 #include "TrikletLoop.h"
 #include "TrikletSetup.h"
@@ -73,7 +74,7 @@ static void releaseStation()
 
 void trikletRegisterRoutes(AsyncWebServer &server)
 {
-    if (!trikletActive() || trikletTaskFailed())
+    if (!trikletActive() || trikletTaskFailed() || connectionState != wifiUpdate)
     {
         return;
     }
@@ -82,14 +83,19 @@ void trikletRegisterRoutes(AsyncWebServer &server)
     trikletSetupWebUp();
 }
 
+static bool pageServes()
+{
+    return trikletSetupWebIsUp() && wifiPageOpen();
+}
+
 const char *trikletWebRoot()
 {
-    return trikletSetupWebIsUp() ? kPagePath : nullptr;
+    return pageServes() ? kPagePath : nullptr;
 }
 
 bool trikletSendContent(AsyncWebServerRequest *request, const char *type, const uint8_t *data, size_t len)
 {
-    if (!trikletSetupWebIsUp() || !trikletLoopRuns())
+    if (!pageServes())
     {
         return false;
     }

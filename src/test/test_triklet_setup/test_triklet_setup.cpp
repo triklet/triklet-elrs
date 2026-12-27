@@ -52,6 +52,12 @@ void test_a_maximal_receiver_document_fits_with_room_to_spare()
     s.bridge = ConfigDefaults::make(PairSet()).bridge;
     s.target = "a display name as long as the target model allows it to be";
     s.firmware = "10.10.10-triklet-10.10.10";
+    s.fc = FcState::UnsupportedVariant;
+    s.variant = FcVariant::Betaflight;
+    s.version = {255, 255, 255};
+    s.floors = {true, {255, 255, 255}, true, {255, 255, 255}};
+    s.apiMajor = 255;
+    s.apiMinor = 255;
     s.haveActive = true;
     s.active.slot = 8;
     memset(s.active.cameraName, 'N', kCameraNameChars);
@@ -92,7 +98,10 @@ void test_a_maximal_receiver_document_fits_with_room_to_spare()
     printf("maximal receiver document %u bytes of %u\n", (unsigned)n, (unsigned)kTrikletJsonBytes);
     TEST_ASSERT_TRUE_MESSAGE(n > 0, "the maximal receiver document did not fit");
     TEST_ASSERT_TRUE_MESSAGE(n < kTrikletJsonBytes - 256, "less than 256 bytes of headroom");
-    TEST_ASSERT_FALSE(has(buf, "\"fc\":"));
+    TEST_ASSERT_TRUE(has(buf, "\"fc\":{\"state\":\"UnsupportedVariant\""));
+    TEST_ASSERT_TRUE(has(buf, "\"minVersion\":\"2255.255.255\""));
+    TEST_ASSERT_TRUE(has(buf, "\"fcSupported\":[\"Betaflight\",\"INAV\"]"));
+    TEST_ASSERT_FALSE(has(buf, "\"rc\":"));
     TEST_ASSERT_FALSE(has(buf, "\"monitor\":"));
     TEST_ASSERT_FALSE(has(buf, "\"network\":"));
     TEST_ASSERT_TRUE(has(buf, "\"cameras\":{"));

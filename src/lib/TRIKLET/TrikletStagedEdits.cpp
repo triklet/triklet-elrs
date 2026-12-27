@@ -5,6 +5,8 @@
 #include <stdio.h>
 
 #include "ChannelIdentify.h"
+#include "ConfigValidate.h"
+#include "TrikletChannels.h"
 
 const uint8_t TrikletStagedEdits::kItemChars;
 
@@ -33,9 +35,9 @@ bool TrikletStagedEdits::stageKind(ControlAction action, ControlKind kind)
     return true;
 }
 
-bool TrikletStagedEdits::stageAux(ControlAction action, uint8_t aux)
+bool TrikletStagedEdits::stageAux(ControlAction action, uint8_t aux, uint8_t carried)
 {
-    if (aux > kTrikletMaxAux)
+    if (!ConfigValidate::auxAllowed(aux, savedAux(action), carried))
     {
         return false;
     }

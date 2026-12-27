@@ -1,5 +1,7 @@
+#include <string.h>
 #include <unity.h>
 
+#include "OTA.h"
 #include "TrikletChannels.h"
 #include "crsf_protocol.h"
 
@@ -69,6 +71,46 @@ void test_freshness_across_the_millis_wrap()
     TEST_ASSERT_FALSE(trikletChannelsFresh(kTrikletChannelsStaleMs, UINT32_MAX));
 }
 
+void test_hybrid_and_wide_carry_aux8()
+{
+    TEST_ASSERT_EQUAL_UINT8(8, trikletCarriedAux(false, smHybridOr16ch));
+    TEST_ASSERT_EQUAL_UINT8(8, trikletCarriedAux(false, smWideOr8ch));
+    TEST_ASSERT_EQUAL_UINT8(8, trikletCarriedAux(false, sm12ch));
+}
+
+void test_full_res_carries_by_its_mode()
+{
+    TEST_ASSERT_EQUAL_UINT8(4, trikletCarriedAux(true, smWideOr8ch));
+    TEST_ASSERT_EQUAL_UINT8(8, trikletCarriedAux(true, sm12ch));
+    TEST_ASSERT_EQUAL_UINT8(12, trikletCarriedAux(true, smHybridOr16ch));
+}
+
+void test_the_options_stop_at_the_carried_channel()
+{
+    char out[kTrikletChannelOptionsChars];
+    trikletChannelOptions(out, sizeof out, 4, 2);
+    TEST_ASSERT_EQUAL_STRING("Off;AUX1;AUX2;AUX3;AUX4", out);
+    trikletChannelOptions(out, sizeof out, 8, 0);
+    TEST_ASSERT_EQUAL_STRING("Off;AUX1;AUX2;AUX3;AUX4;AUX5;AUX6;AUX7;AUX8", out);
+}
+
+void test_a_shown_channel_past_the_link_is_marked()
+{
+    char out[kTrikletChannelOptionsChars];
+    trikletChannelOptions(out, sizeof out, 8, 10);
+    TEST_ASSERT_EQUAL_STRING("Off;AUX1;AUX2;AUX3;AUX4;AUX5;AUX6;AUX7;AUX8;AUX9!;AUX10!", out);
+}
+
+void test_every_stored_channel_has_an_option()
+{
+    char out[kTrikletChannelOptionsChars];
+    trikletChannelOptions(out, sizeof out, 4, 14);
+    TEST_ASSERT_EQUAL_STRING("Off;AUX1;AUX2;AUX3;AUX4;AUX5!;AUX6!;AUX7!;AUX8!;AUX9!;AUX10!;AUX11!;AUX12!;AUX13!;AUX14!",
+                             out);
+    trikletChannelOptions(out, sizeof out, 0, ControlSample::kMaxAux);
+    TEST_ASSERT_EQUAL_UINT32(kTrikletChannelOptionsChars - 1, strlen(out));
+}
+
 int main(int argc, char **argv)
 {
     UNITY_BEGIN();
@@ -78,6 +120,11 @@ int main(int argc, char **argv)
     RUN_TEST(test_every_channel_carried);
     RUN_TEST(test_an_8ch_mode_counts_8);
     RUN_TEST(test_a_12ch_mode_counts_12);
+    RUN_TEST(test_hybrid_and_wide_carry_aux8);
+    RUN_TEST(test_full_res_carries_by_its_mode);
+    RUN_TEST(test_the_options_stop_at_the_carried_channel);
+    RUN_TEST(test_a_shown_channel_past_the_link_is_marked);
+    RUN_TEST(test_every_stored_channel_has_an_option);
     RUN_TEST(test_a_reset_counts_none);
     RUN_TEST(test_values_are_microseconds);
     UNITY_END();

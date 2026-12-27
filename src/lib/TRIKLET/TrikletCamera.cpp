@@ -38,11 +38,21 @@ void cameraLearnedDetails(uint8_t slot, const CameraDetails &learned)
 
 void cameraDetailsEnterSetup() {}
 
+static bool allReleased = false;
+
+static void releaseAllBluetoothMemory()
+{
+    if (!allReleased)
+    {
+        allReleased = esp_bt_controller_mem_release(ESP_BT_MODE_BTDM) == ESP_OK;
+    }
+}
+
 static void releaseBluetoothMemory()
 {
     if (cameraFunctionGated())
     {
-        (void)esp_bt_controller_mem_release(ESP_BT_MODE_BTDM);
+        releaseAllBluetoothMemory();
         return;
     }
 #if CONFIG_IDF_TARGET_ESP32
@@ -71,7 +81,7 @@ bool trikletCameraStop(uint32_t boundMs)
     {
         return false;
     }
-    (void)esp_bt_controller_mem_release(ESP_BT_MODE_BTDM);
+    releaseAllBluetoothMemory();
     return true;
 }
 

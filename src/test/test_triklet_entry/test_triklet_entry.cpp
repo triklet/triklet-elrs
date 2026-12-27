@@ -286,6 +286,51 @@ static void a_closed_window_takes_nothing()
     TEST_ASSERT_FALSE(r.entry.windowOpen());
 }
 
+static void a_paused_window_takes_nothing()
+{
+    Rig r;
+    r.entry.pause();
+    TEST_ASSERT_FALSE(r.entry.windowOpen());
+    r.pressAt(10000);
+    r.t = 12000;
+    r.gesture();
+    TEST_ASSERT_EQUAL_INT(0, r.entered);
+}
+
+static void a_resumed_window_runs_sixty_seconds_from_the_resume()
+{
+    Rig r;
+    r.entry.update(30000, ArmedReading::Disarmed, true);
+    r.entry.pause();
+    r.entry.resume(100000);
+    TEST_ASSERT_TRUE(r.entry.windowOpen());
+    r.entry.update(159980, ArmedReading::Disarmed, true);
+    TEST_ASSERT_TRUE(r.entry.windowOpen());
+    r.pressAt(159980);
+    TEST_ASSERT_EQUAL_INT(1, r.entered);
+
+    Rig late;
+    late.entry.pause();
+    late.entry.resume(100000);
+    late.entry.update(160000, ArmedReading::Disarmed, true);
+    TEST_ASSERT_FALSE(late.entry.windowOpen());
+}
+
+static void a_closed_or_ended_window_does_not_resume()
+{
+    Rig closed;
+    closed.entry.pause();
+    closed.entry.close();
+    closed.entry.resume(1000);
+    TEST_ASSERT_FALSE(closed.entry.windowOpen());
+
+    Rig ended;
+    ended.entry.update(60000, ArmedReading::Disarmed, true);
+    ended.entry.pause();
+    ended.entry.resume(61000);
+    TEST_ASSERT_FALSE(ended.entry.windowOpen());
+}
+
 static void the_window_is_open_from_the_start_until_sixty_seconds()
 {
     Rig r;
@@ -316,6 +361,9 @@ int main()
     RUN_TEST(a_press_armed_with_no_fc_does_not_enter);
     RUN_TEST(nothing_enters_twice);
     RUN_TEST(a_closed_window_takes_nothing);
+    RUN_TEST(a_paused_window_takes_nothing);
+    RUN_TEST(a_resumed_window_runs_sixty_seconds_from_the_resume);
+    RUN_TEST(a_closed_or_ended_window_does_not_resume);
     RUN_TEST(the_window_is_open_from_the_start_until_sixty_seconds);
     return UNITY_END();
 }
