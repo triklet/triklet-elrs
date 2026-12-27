@@ -145,11 +145,12 @@ def is_pio_upload():
     except Exception:
         return False
 
-def interactiveProductSelect(targets: dict, target_name: str) -> dict:
+def interactiveProductSelect(targets: dict, target_name: str, firmware: str = None) -> dict:
     products = []
-    target_wo_method = re.sub('_via_.*', '', target_name)
-    for k in jmespath.search(f'*.*.*[][]|[?firmware==`{target_wo_method}`]', targets):
-        products.append(k)
+    target_wo_method = (firmware or re.sub('_via_.*', '', target_name)).upper()
+    for k in jmespath.search('*.*.*[][]', targets):
+        if k['firmware'].upper() == target_wo_method:
+            products.append(k)
 
     if len(products) == 0:
         return None
@@ -184,7 +185,7 @@ def interactiveProductSelect(targets: dict, target_name: str) -> dict:
 
     return config
 
-def doConfiguration(file, defines, config, target_name, device_name, rx_as_tx):
+def doConfiguration(file, defines, config, target_name, device_name, rx_as_tx, firmware=None):
     product_name = "Unified"
     lua_name = "Unified"
     layout = None
@@ -201,7 +202,7 @@ def doConfiguration(file, defines, config, target_name, device_name, rx_as_tx):
         print('The current compile options (user defines) have been included.')
         print('You will be able to configure the hardware via the web UI on the device.')
     else:
-        config = interactiveProductSelect(targets, target_name)
+        config = interactiveProductSelect(targets, target_name, firmware)
 
     if config is not None:
         product_name = config['product_name']
@@ -217,13 +218,14 @@ def appendConfiguration(source, target, env):
     target_name = env.get('PIOENV', '')
     device_name = env.get('DEVICE_NAME', None)
     config = env.GetProjectOption('board_config', None)
+    firmware = env.GetProjectOption('custom_target_name', None)
     if 'Unified_' not in target_name and config is None:
         return
 
     defines = json.JSONEncoder().encode(env['OPTIONS_JSON'])
 
     with open(str(target[0]), "r+b") as firmware_file:
-        doConfiguration(firmware_file, defines, config, target_name, device_name, None)
+        doConfiguration(firmware_file, defines, config, target_name, device_name, None, firmware)
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description="Configure Unified Firmware")

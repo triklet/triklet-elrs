@@ -7,19 +7,31 @@
 #if defined(PLATFORM_ESP32)
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+
+static void *currentTask()
+{
+    return xTaskGetCurrentTaskHandle();
+}
+#elif defined(UNIT_TEST)
+void *crsfRouterTestTask = nullptr;
+
+static void *currentTask()
+{
+    return crsfRouterTestTask;
+}
 #endif
 
-#if defined(PLATFORM_ESP32)
+#if defined(PLATFORM_ESP32) || defined(UNIT_TEST)
 static constexpr uint16_t kEntryMax = 2 + sizeof(void *) + CRSF_MAX_PACKET_LEN;
 
 void CRSFRouter::bindToCurrentTask()
 {
-    task = xTaskGetCurrentTaskHandle();
+    task = currentTask();
 }
 
 bool CRSFRouter::queue(const Queued op, const void *arg, const uint8_t destination, const crsf_header_t *message) const
 {
-    if (task == nullptr || task == xTaskGetCurrentTaskHandle())
+    if (task == nullptr || task == currentTask())
     {
         return false;
     }
